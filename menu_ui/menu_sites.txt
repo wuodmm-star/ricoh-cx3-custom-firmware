@@ -1,0 +1,121 @@
+# Patch sites of the 7-row "Image Settings" list (data for build_menu.py).
+# Group headers, site addresses and the stock/new bytes of each site; the old bytes are checked
+# against the stock MLAUNCH3 by the builder.
+---------
+----------------------------------------
+-------------------------------------------------------------
+--- CORE (needed for a working 7-row list)
+1  addr 0x20368094  file 0x31d294  len  5 (4 bytes differ)
+     old  20367dd8 05
+     new  203f7428 07
+2  addr 0x20368714  file 0x31d914  len  5 (4 bytes differ)
+     old  20367dd8 05
+     new  203f7428 07
+3  addr 0x203687a4  file 0x31d9a4  len  5 (4 bytes differ)
+     old  20367dd8 05
+     new  203f7428 07
+4  addr 0x20368a44  file 0x31dc44  len  5 (4 bytes differ)
+     old  20367dd8 05
+     new  203f7428 07
+5  addr 0x2036d3ac  file 0x3225ac  len  5 (4 bytes differ)
+     old  20367dd8 05
+     new  203f7428 07
+6  addr 0x2036d46c  file 0x32266c  len  5 (4 bytes differ)
+     old  20367dd8 05
+     new  203f7428 07
+7  addr 0x203e367c  file 0x39887c  len 32 (27 bytes differ)
+     oldsha 32 d82bf3c9c7782640
+     new  2390f000 d0c02044 80e0fc2b 03a02493 d0c0203c 80e068b0 1ec0f000 7f19f000
+8  addr 0x203f3dd8  file 0x3a8fd8  len  8 (3 bytes differ)
+     old  d2c02044 82e2fc31
+     new  d2c0203f 82e29950
+9  addr 0x203f3e08  file 0x3a9008  len  8 (3 bytes differ)
+     old  d0c02044 80e0fc31
+     new  d0c0203f 80e09950
+10 addr 0x203f6180  file 0x3ab380  len 24 (22 bytes differ)
+     oldsha 24 7249e4078113fbda
+     new  8050000a 7c016000 d1c0203f 81e19944 00a12890 7f08f000
+11 addr 0x203f7410  file 0x3ac610  len 24 (22 bytes differ)
+     oldsha 24 159060825ab383db
+     new  8050000a 7c016000 d1c0203f 81e19944 00a12890 7f08f000
+12 addr 0x203f7428  file 0x3ac628  len 28 (28 bytes differ)
+     oldsha 28 a264b1cc27c6115f
+     new  20700764 20700790 206fdcc4 206f8d30 206fb6c8 203e369c 203e36c8
+13 addr 0x203f7e48  file 0x3ad048  len 24 (22 bytes differ)
+     oldsha 24 bb7b97b4cc7e99d4
+     new  8050000a 7c016000 d1c0203f 81e19944 00a12890 7f08f000
+14 addr 0x203f82ac  file 0x3ad4ac  len 24 (22 bytes differ)
+     oldsha 24 bb7b97b4cc7e99d4
+     new  8050000a 7c016000 d1c0203f 81e19944 00a12890 7f08f000
+15 addr 0x203f992c  file 0x3aeb2c  len 24 (22 bytes differ)
+     oldsha 24 bb7b97b4cc7e99d4
+     new  8050000a 7c016000 d1c0203f 81e19944 00a12890 7f08f000
+16 addr 0x203f9944  file 0x3aeb44  len 10 (10 bytes differ)
+     old  b2010005 7f05f000 6802
+     new  01020604 03070501 0101
+17 addr 0x203f9950  file 0x3aeb50  len  4 (4 bytes differ)
+     old  68037f04
+     new  00010306
+18 addr 0x203f9ad8  file 0x3aecd8  len  8 (3 bytes differ)
+     old  d2c02044 82e2fc31
+     new  d2c0203f 82e29950
+19 addr 0x203f9af4  file 0x3aecf4  len  8 (3 bytes differ)
+     old  d0c02044 80e0fc31
+     new  d0c0203f 80e09950
+20 addr 0x203f9b24  file 0x3aed24  len  4 (1 bytes differ)
+     old  80500007
+     new  80500008
+21 addr 0x2044fc31  file 0x404e31  len  2 (2 bytes differ)
+     old  0001
+     new  0205
+--- LABEL BLOCKS (only for the new-text label variant L1)
+1  addr 0x203e369c  file 0x39889c  len 44 (44 bytes differ)
+     oldsha 44 5f8856514f52355c
+     new  203f7e60 203f7e60 203f7e60 203f7e60 203f7e60 203f7e60 203f7e60 203f7e60 203f7e60 203f7e60 203f7e60
+2  addr 0x203e36c8  file 0x3988c8  len 44 (44 bytes differ)
+     oldsha 44 1673df50dd000584
+     new  203f7e6d 203f7e6d 203f7e6d 203f7e6d 203f7e6d 203f7e6d 203f7e6d 203f7e6d 203f7e6d 203f7e6d 203f7e6d
+3  addr 0x203f7e60  file 0x3ad060  len 13 (12 bytes differ)
+     old  b2010005 7f05f000 68027f05 68
+     new  023d020e 021b0219 01020211 00
+4  addr 0x203f7e6d  file 0x3ad06d  len 13 (12 bytes differ)
+     old  037f0468 047f0368 057f0268 01
+     new  023d020e 021b0219 01020225 00
+--- OPTIONAL: slider screen (set 2) from the shooting MENU on row 7
+1  addr 0x203ea10c  file 0x39f30c  len 12 (7 bytes differ)
+     old  21916003 b1000046 b0810045
+     new  219160fb 01c06003 b1000045
+2  addr 0x203ea140  file 0x39f340  len 12 (7 bytes differ)
+     old  21916003 b1000039 b0810038
+     new  219160fb 01c06003 b1000038
+3  addr 0x203ea174  file 0x39f374  len 12 (7 bytes differ)
+     old  21916003 b100002c b081002b
+     new  219160fb 01c06003 b100002b
+4  addr 0x203ea1c8  file 0x39f3c8  len 12 (7 bytes differ)
+     old  21916003 b1000017 b0810016
+     new  219160fb 01c06003 b1000016
+5  addr 0x203ea21c  file 0x39f41c  len 12 (7 bytes differ)
+     old  21916003 b1000002 b091001b
+     new  219160fb 01c06003 b110001b
+6  addr 0x203ea24c  file 0x39f44c  len  4 (4 bytes differ)
+     old  b0910008
+     new  7000f000
+--- OPTIONAL: status icon for code 5
+1  addr 0x2040166c  file 0x3b686c  len  4 (1 bytes differ)
+     old  7f0af000
+     new  7f08f000
+--- ALTERNATIVE: no status icon for code 2
+1  addr 0x20401650  file 0x3b6850  len  4 (1 bytes differ)
+     old  b300000c
+     new  b3000011
+--- ALTERNATIVE: code 5 without slider screen
+1  addr 0x203e5ce8  file 0x39aee8  len  4 (2 bytes differ)
+     old  b0110013
+     new  ff000013
+--- self-check of the re-used bytes (chain start, chain end, first re-used byte)
+-----------------------------------------------------------------------------------------
+---------------------------------------------------------------------------
+----------------------------------------------------
+------------------------------
+--------------------------------------------------------
+---------------------
