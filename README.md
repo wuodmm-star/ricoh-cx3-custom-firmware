@@ -3,6 +3,8 @@
 给理光 CX3（固件 1.11）用的自制固件。本仓库**只包含我们自己写的代码**：构建脚本、补丁、在相机上运行的人脸检测模块（M32R 汇编和 C）以及测试。**不含**理光原厂固件、反编译代码或任何原厂数据。构建时需要你自己的原厂固件文件，构建脚本会逐字节核对原厂内容，不对就停止。
 
 > **风险提示**：刷写自制固件可能让相机变砖。本项目不提供任何担保，只适用于 CX3 固件 1.11。只有在你接受这个风险时才使用。
+>
+> 这不是客套话：我们自己的一台 CX3 就在 2026-12-18 被一个未发布的版本刷成了砖，至今没有修好。经过和教训见 [docs/v18-brick-lessons.md](docs/v18-brick-lessons.md)。
 
 ## 功能
 
@@ -75,4 +77,4 @@ python verify_film.py out menu lang raw packs fdload     # 每个改动的字节
 
 Custom firmware patches for the Ricoh CX3 (firmware 1.11): film-simulation looks fitted to the RawTherapee HaldCLUTs, a 7-row image-settings menu with a 15-film list, full language list on Japan-region bodies, RAW (DNG) + JPEG, 56 fps live view, and a hybrid face detector: the stock hardware detector keeps tracking while a hand-written M32R assembly YuNet (int8, fine-tuned on grey frames) loaded from the SD card adds the faces the hardware misses to the AF list (portrait ±90° with self-calibrating rotation, crash guard, logs).
 
-This repository contains **only our own code**. No Ricoh firmware, decompiled code or firmware data is included. You need your own copy of the 1.11 update (`CX3_FW_DIR`) and the RawTherapee `HaldCLUT.zip`; the builder checks every stock byte it patches. Flashing custom firmware can brick the camera. No warranty. Build steps are listed above (Python 3 + numpy + Pillow; m32r-elf toolchain for the face modules).
+This repository contains **only our own code**. No Ricoh firmware, decompiled code or firmware data is included. You need your own copy of the 1.11 update (`CX3_FW_DIR`) and the RawTherapee `HaldCLUT.zip`; the builder checks every stock byte it patches. Flashing custom firmware can brick the camera (it happened to us with an unpublished build: see [docs/v18-brick-lessons.md](docs/v18-brick-lessons.md)). No warranty. Build steps are listed above (Python 3 + numpy + Pillow; m32r-elf toolchain for the face modules).
