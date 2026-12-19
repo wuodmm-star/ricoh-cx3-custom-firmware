@@ -10,7 +10,7 @@
 Assumption to be checked with the hue-test slot: CMAT hue sector boundaries (HV table, 256 =
 360 deg) are measured as atan2(Cr, Cb), and an entry [a][b][b'][a] means Cb' = (a*Cb + b*Cr)/32,
 Cr' = (b'*Cb + a*Cr)/32, i.e. complex gain (a - i*b)/32.
-usage: python build_film.py <HaldCLUT.zip> <out_dir> [lv] [menu] [lang] [raw] [packs] [fdload]
+usage: python build_film.py <HaldCLUT.zip> <out_dir> [lv] [menu] [lang] [raw] [packs] [fdload] [faceev] [rec80] [grain]
 (CX3_FW_DIR = folder with the stock MLAUNCH3 and MLAUNCH8 of firmware 1.11)
 """
 import os
@@ -209,7 +209,65 @@ def fdload_sites():
     return out
 
 
-def build(zpath, out_dir, with_lv=False, with_menu=False, with_lang=False, with_raw=False, with_films=False, with_packs=False, with_fdload=False):
+def faceev_sites():
+    """[(addr, stock bytes, new bytes, why)] of the face exposure bias (face/faceev): +0.5 EV when the
+    half-press metering spot-meters a face"""
+    D = Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'face', 'faceev'))
+    d = (SRC_DIR / 'MLAUNCH3').read_bytes()
+    nm = {l.split()[2]: int(l.split()[0], 16) for l in (D / 'fev.nm').read_text().splitlines() if len(l.split()) == 3}
+    b = (D / 'fev.bin').read_bytes()
+    a = nm['faceev']
+    assert a == 0x2011f0a0 and a + len(b) <= 0x2011e918 + 2052, 'faceev outside the cave'
+    seth = lambda r, v: bytes.fromhex('d%xc0%04x' % (r, v >> 16))
+    or3 = lambda r, v: bytes.fromhex('8%xe%x%04x' % (r, r, v & 0xffff))
+    return [(a, d[fo(a):fo(a) + len(b)], b, 'code faceev'),
+            (0x202985bc, bytes.fromhex('d0c02028'), seth(0, a), 'half-press metering, face branch: FUN_20280bc0 call -> faceev (SETH)'),
+            (0x202985c0, bytes.fromhex('80e00bc0'), or3(0, a), 'half-press metering, face branch: FUN_20280bc0 call -> faceev (OR3)')]
+
+
+def rec80_sites():
+    """[(addr, stock bytes, new bytes, why)] of the 80s "記録中…" screen (recmsg/fw): the post-shot
+    "Writing Data" box (UI message 0xb) is painted over as black screen + white frame + dot text"""
+    D = Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'recmsg', 'fw'))
+    d = (SRC_DIR / 'MLAUNCH3').read_bytes()
+    nm = {l.split()[2]: int(l.split()[0], 16) for l in (D / 'rec80.nm').read_text().splitlines() if len(l.split()) == 3}
+    b = (D / 'rec80.bin').read_bytes()
+    a = nm['rec80']
+    assert a == 0x20295888 and a + len(b) <= 0x20295888 + 1292, 'rec80 outside the cave'
+    seth = lambda r, v: bytes.fromhex('d%xc0%04x' % (r, v >> 16))
+    or3 = lambda r, v: bytes.fromhex('8%xe%x%04x' % (r, r, v & 0xffff))
+    return [(a, d[fo(a):fo(a) + len(b)], b, 'code rec80 (in unreferenced FUN_20295888)'),
+            (0x204044a0, bytes.fromhex('d0c0202f'), seth(0, a), 'show message box: FUN_202f3df8 call -> rec80 (SETH)'),
+            (0x204044a4, bytes.fromhex('80e03df8'), or3(0, a), 'show message box: FUN_202f3df8 call -> rec80 (OR3)')]
+
+
+def grain_sites(info):
+    """[(addr, stock bytes, new bytes, why)] of film grain + vignette (grain/): kernel in the unreferenced
+    FUN_2025bb0c, hook + per-film table in the unreferenced FUN_2011be58, hook site = the screennail resize
+    call in FUN_2021ea8c.  info = the film-list layout of this build (must match grain/hook_cfg.inc)."""
+    import re
+    D = Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'grain'))
+    d = (SRC_DIR / 'MLAUNCH3').read_bytes()
+    cfg = (D / 'hook_cfg.inc').read_text()
+    rc = int(re.search(r'ROWCODE, (0x[0-9a-f]+)', cfg).group(1), 16)
+    nr = int(re.search(r'NROWS, (\d+)', cfg).group(1))
+    assert (rc, nr) == (info['rowcode'], info['n']), 'hook_cfg.inc is from another film list: rerun gen_hook.py'
+    nmk = {l.split()[2]: int(l.split()[0], 16) for l in (D / 'grain.nm').read_text().splitlines() if len(l.split()) == 3}
+    nmh = {l.split()[2]: int(l.split()[0], 16) for l in (D / 'hook.nm').read_text().splitlines() if len(l.split()) == 3}
+    kb, hb = (D / 'grain.bin').read_bytes(), (D / 'hook.bin').read_bytes()
+    ka, ha = nmk['grain_run'], nmh['gr_hook']
+    assert ka == 0x2025bb0c and len(kb) <= 1300, 'kernel outside the cave FUN_2025bb0c'
+    assert ha == 0x2011be58 and len(hb) <= 1004, 'hook outside the cave FUN_2011be58'
+    seth = lambda r, v: bytes.fromhex('d%xc0%04x' % (r, v >> 16))
+    or3 = lambda r, v: bytes.fromhex('8%xe%x%04x' % (r, r, v & 0xffff))
+    return [(ka, d[fo(ka):fo(ka) + len(kb)], kb, 'kernel grain_run (in unreferenced FUN_2025bb0c)'),
+            (ha, d[fo(ha):fo(ha) + len(hb)], hb, 'hook gr_hook + fx table (in unreferenced FUN_2011be58)'),
+            (0x2021eac4, bytes.fromhex('d0c02021'), seth(0, ha), 'screennail resize: FUN_202174a8 call -> gr_hook (SETH)'),
+            (0x2021eac8, bytes.fromhex('80e074a8'), or3(0, ha), 'screennail resize: FUN_202174a8 call -> gr_hook (OR3)')]
+
+
+def build(zpath, out_dir, with_lv=False, with_menu=False, with_lang=False, with_raw=False, with_films=False, with_packs=False, with_fdload=False, with_faceev=False, with_rec80=False,
+          with_grain=False, with_more=False):
     z = zipfile.ZipFile(zpath)
     p = Patcher((SRC_DIR / 'MLAUNCH3').read_bytes())
     if with_lv:                         # 56 fps live view (build_lv.py patch A+B)
@@ -221,6 +279,12 @@ def build(zpath, out_dir, with_lv=False, with_menu=False, with_lang=False, with_
     if with_fdload:                     # face detector loader (FACEDET.BIN from the card), face/fdload
         for a, o, n, why in fdload_sites():
             p.put(a, n, o, 'fdload: ' + why)
+    if with_faceev:                     # +0.5 EV for spot-metered faces (face/faceev)
+        for a, o, n, why in faceev_sites():
+            p.put(a, n, o, 'faceev: ' + why)
+    if with_rec80:                      # 80s "記録中…" screen after a shot (recmsg/fw)
+        for a, o, n, why in rec80_sites():
+            p.put(a, n, o, 'rec80: ' + why)
     if with_raw:                        # EXPERIMENT: hidden RAW (DNG) path. FUN_203c94d8 sets the RAW flag
         # (UI+0x29 -> shooting param+7) for quality code 0 or 6; the CX3 menu never gives those.
         # 6 -> 2: the "N" (Normal) quality rows record RAW + JPEG.  Stored setting stays a stock value.
@@ -293,10 +357,18 @@ def build(zpath, out_dir, with_lv=False, with_menu=False, with_lang=False, with_
         assert with_menu
         packs = [FP.make_pack(pack0[0], pack0[1], False)]
         qual = []
-        for label, name, mono in build_films.PACK_ROWS:
+        if with_more:       # 12-19: BLOCKED. BIG_FREE is the second processor's program; v18 built this way bricked the camera
+            raise SystemExit("'more' is disabled: it places data in BIG_FREE 0x204db5c8..0x204dcc24, which is the "
+                             "second processor's program (v18 brick, docs/v18-brick-lessons.md)")
+        pack_rows = build_films.PACK_ROWS + (build_films.MORE_ROWS if with_more else [])
+        for row in pack_rows:
+            label, name, mono = row[:3]
             par = FL.fit(FL.load_hald(z, name), mono)
+            if len(row) > 3 and row[3] == 'skin':
+                par = build_films.skin_tweak(par)
             if not mono:
-                assert abs(par['off']) < 1.6, f'{label}: Cb/Cr offset {par["off"]} too large to drop'
+                tol = build_films.OFF_TOL.get(label, 1.6)
+                assert abs(par['off']) < tol, f'{label}: Cb/Cr offset {par["off"]} too large to drop'
             packs.append(FP.make_pack(curve33(par['ycurve' if mono else 'curve'], C3), par['z'] if not mono else None, mono))
             if not mono:                # camera integer arithmetic against the float tables of build_cmat
                 ex = FP.expand_model(packs[-1][34:], FP.make_kt(p.get))
@@ -311,7 +383,11 @@ def build(zpath, out_dir, with_lv=False, with_menu=False, with_lang=False, with_
             p.put(CURVE + 3 * 0x21, packs[0][1:34], None, 'C3 = pack 0 curve')
         for k in range(4):
             p.put(CMAT + (k * 5 + 3) * 0x60, ex0[k], None, f'CMAT #{k * 5 + 3} = pack 0 as the camera computes it')
-        ps, info = build_films.pack_sites(p.get, packs)
+        if with_fdload:
+            fd_end = max(a + len(n) for a, o, n, w in fdload_sites() if a < 0x2011f11c)
+            assert fd_end <= build_films.EXTRA_PACKS[0], 'loader overlaps the extra pack region'
+        ps, info = build_films.pack_sites(p.get, packs, extra=build_films.EXTRA_PACKS,
+                                          big=build_films.BIG_FREE if with_more else None, rows=pack_rows)
         for a, n in build_films.overlay(ms, ps):
             p.put(a, n, None, 'menu + film list + packs')
         print('film list rows', info['n'], 'W', info['w_len'], 'EXPAND', info['e_len'], 'free bytes D/CM/HV',
@@ -319,6 +395,11 @@ def build(zpath, out_dir, with_lv=False, with_menu=False, with_lang=False, with_
         import json as _j
         (Path(out_dir) / 'packs_info.json').parent.mkdir(parents=True, exist_ok=True)
         (Path(out_dir) / 'packs_info.json').write_text(_j.dumps(dict(info, packs=[x.hex() for x in packs], kt=kt.hex(), sites=[(a, len(n), w) for a, n, w in ps]), indent=1))
+        if with_grain:                  # film grain + vignette on the developed still (grain/)
+            for a, o, n, why in grain_sites(info):
+                p.put(a, n, o, 'grain: ' + why)
+    else:
+        assert not with_grain, 'grain needs the film list (packs)'
 
     f = p.f
     total = struct.unpack('>I', f[0x164:0x168])[0]
@@ -343,4 +424,5 @@ if __name__ == '__main__':
     build(sys.argv[1], sys.argv[2], with_lv='lv' in sys.argv[3:], with_menu='menu' in sys.argv[3:],
           with_lang='lang' in sys.argv[3:], with_raw='raw' in sys.argv[3:],
           with_films='films' in sys.argv[3:], with_packs='packs' in sys.argv[3:],
-          with_fdload='fdload' in sys.argv[3:])
+          with_fdload='fdload' in sys.argv[3:], with_faceev='faceev' in sys.argv[3:],
+          with_rec80='rec80' in sys.argv[3:], with_grain='grain' in sys.argv[3:], with_more='more' in sys.argv[3:])

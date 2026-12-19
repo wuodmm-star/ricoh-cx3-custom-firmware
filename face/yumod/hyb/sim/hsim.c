@@ -6,6 +6,7 @@ extern int sim_write(int, const void *, int);
 extern int sim_open(const char *, int, int);
 extern int sim_read(int, void *, int);
 extern int sim_close(int);
+extern int sim_unlink(const char *);
 extern u32 callfw1(u32 fn, u32 a);
 extern void acc_set(u32 hi, u32 lo);
 extern u32 acc_hi(void), acc_lo(void);
@@ -36,6 +37,33 @@ int fk_read(int h, void *b, int n) { nreads++; return sim_read(h, b, n); }
 int fk_write(int h, const void *b, int n) { return sim_write(h, b, n); }
 int fk_close(int h) { return sim_close(h); }
 static int exists(const char *p) { int h = sim_open(p, 0, 0); if (h < 0) return 0; sim_close(h); return 1; }
+static int ndel;
+int fk_delete(const char *p) { ndel++; return sim_unlink(p + 6); }
+static char nm_[16];
+static const char *lname(const char *pfx, int s, int f, const char *ext)   /* "HYB" 0 1 ".TXT" -> HYB01.TXT */
+{
+    int i = 0;
+    while (*pfx) nm_[i++] = *pfx++;
+    nm_[i++] = (char)('0' + s); nm_[i++] = (char)('0' + f);
+    while (*ext) nm_[i++] = *ext++;
+    nm_[i] = 0;
+    return nm_;
+}
+static u32 yulog(void)
+{
+    unsigned char b[4]; int h = sim_open("YULOG.BIN", 0, 0), n;
+    if (h < 0) return 0;
+    n = sim_read(h, b, 4); sim_close(h);
+    return n == 4 ? (u32)b[0] << 24 | (u32)b[1] << 16 | (u32)b[2] << 8 | b[3] : 0xffffffffu;
+}
+static int starts(const char *p, const char *t)
+{
+    char b[32]; int h = sim_open(p, 0, 0), n, i;
+    if (h < 0) return 0;
+    n = sim_read(h, b, sizeof b); sim_close(h);
+    for (i = 0; t[i]; i++) if (i >= n || b[i] != t[i]) return 0;
+    return 1;
+}
 
 static unsigned char frame[320 * 240];
 static int d78, ready, frames_on, nreq, nframes, info_ok;
@@ -95,6 +123,10 @@ int main(void)
 {
     volatile unsigned char *mode = (volatile unsigned char *)0x206e2beeu;
     int fd, i, r, guard = exists("FACEDET.TRY") && !exists("FACEDET.OK");
+    int vguard = exists("YUM5T5.TRY") && !exists("YUM5.OK"), delcrash = exists("YUDEL5.TRY") && !exists("YUDEL5.OK");
+    u32 c0 = yulog();
+    int s0 = (int)(c0 % 10u);
+    static char hyb0[16];
     u32 a, b;
 
     int portrait = exists("PORTRAIT1") ? 1 : exists("PORTRAIT2") ? 2 : 0, wrongdir = exists("WRONGDIR");
@@ -102,7 +134,9 @@ int main(void)
     if (fd < 0 || sim_read(fd, frame, sizeof frame) != (int)sizeof frame) { out("no frame\n"); return 5; }
     sim_close(fd);
 
-    out(guard ? "== scenario: TRY without OK (crash guard)\n" : "== scenario: full\n");
+    { const char *t = lname("HYB", s0, 0, ".TXT"); for (i = 0; (hyb0[i] = t[i]) != 0; i++) ; }
+    out(guard ? "== scenario: TRY without OK (crash guard)\n" : vguard ? "== scenario: module version guard (5 tries)\n" :
+        delcrash ? "== scenario: an earlier delete crashed\n" : c0 ? "== scenario: full, log ring wraps\n" : "== scenario: full\n");
     *mode = 1;
     r = (int)*(volatile unsigned char *)mode_stub();
     check(r == 1, "face priority stays mode 1 without FACEDET.SW");
@@ -117,7 +151,17 @@ int main(void)
         check(cb_calls == 1 && cb_last_n == 1, "guard: stock callback gets the hardware result unchanged");
         return fails;
     }
+    if (vguard) {
+        check(fd_bg == 0, "version guard: 5 starts without YUM5.OK -> module off, stock path");
+        check(!exists("YUM5T6.TRY"), "version guard: no further TRY file");
+        for (i = 0; i < 200; i++) { clk += 5; frame_task(); loop_stub(); }
+        check(nreq == 0, "version guard: no frame requests");
+        hw_result(0x206dfb5cu, 100, 100, 60, 60);
+        check(cb_calls == 1 && cb_last_n == 1, "version guard: stock callback gets the hardware result unchanged");
+        return fails;
+    }
     check(fd_bg == 1, "module started (fd_bg)");
+    check(exists("YUM5T1.TRY") || exists("YUM5.OK"), "version guard: YUM5T1.TRY written at the first start");
     if (wrongdir) {     /* code-1 frame reported as code 2: starts with the wrong rotation, hardware sees the face */
         unsigned char b = 0; int h;
         orient_code = 2;
@@ -142,7 +186,7 @@ int main(void)
         frames_on = 1;
         /* the hardware sees the first face every other callback: confirms the direction; when it sees
            nothing YuNet disagrees -> dumps */
-        for (i = 0; i < 40000 && !exists("HYBRID0.TXT"); i++) {
+        for (i = 0; i < 40000 && !exists(hyb0); i++) {
             clk += 5; frame_task(); loop_stub();
             if (i % 7 == 0) {
                 if ((i / 7) % 3 == 0) hw_result(0x206dfb5cu, 0, 0, 0, 0);
@@ -152,7 +196,7 @@ int main(void)
         }
         hw_result(0x206dfb5cu, 0, 0, 0, 0);
         for (i = 0; i < 10; i++) if (cb_last[i][2]) { pn("PBOX", cb_last[i][0]); pn("", cb_last[i][1]); pn("", cb_last[i][2]); pn("", cb_last[i][3]); out("\n"); }
-        h = sim_open("DUMP0.RAW", 0, 0); n2 = h < 0 ? -1 : sim_read(h, t, sizeof t); if (h >= 0) sim_close(h);
+        h = sim_open(lname("DMP", s0, 0, ".RAW"), 0, 0); n2 = h < 0 ? -1 : sim_read(h, t, sizeof t); if (h >= 0) sim_close(h);
         pn("dump bytes", n2); out("\n");
         check(n2 == 120 * 160, "disagreement dump written (120x160 portrait input)");
         if (portrait == 1) {
@@ -177,7 +221,7 @@ int main(void)
     check(cb_last_n == 1, "slow detection (stale frame) not added");
 
     /* hybrid running: hardware callbacks alternate between a separate face and one overlapping YuNet's */
-    for (i = 0; i < 40000 && !exists("HYBRID0.TXT"); i++) {
+    for (i = 0; i < (delcrash ? 30000 : 40000) && (delcrash || !exists(hyb0)); i++) {
         clk += 5;
         frame_task();
         r = (int)loop_stub();
@@ -192,22 +236,38 @@ int main(void)
         }
     }
     pn("loop iterations", i); pn("frame requests", nreq); pn("frames", nframes); pn("callbacks", cb_calls); out("\n");
-    check(exists("HYBRID0.TXT"), "HYBRID0.TXT written after 30 detections");
     check(exists("FACEDET.OK"), "FACEDET.OK written");
+    check(exists("YUM5.OK"), "version guard: YUM5.OK written after 3 detections");
+    if (delcrash) {
+        check(starts(hyb0, "OLD-SESSION"), "deletes off: the old log is kept, not overwritten");
+        check(ndel == 0, "deletes off: delete never called");
+        check(yulog() == c0, "deletes off: counter file unchanged");
+        hw_result(0x206dfb5cu, 100, 100, 60, 60);
+        check(cb_last_n >= 2, "deletes off: YuNet faces still added");
+        return fails;
+    }
+    check(starts(hyb0, "hybrid module v5"), "session log written after 30 detections (v5 header)");
+    pn("counter before", (int)c0); pn("after", (int)yulog()); pn("slot", s0); pn("deletes", ndel); out("\n");
+    check(yulog() == c0 + 1, "session counter incremented once");
+    if (c0) {
+        check(!exists(lname("HYB", s0, 4, ".TXT")), "ring: the slot's other old log removed");
+        check(exists("YUDEL5.TRY") && exists("YUDEL5.OK"), "ring: delete guard files written around the first delete");
+        check(ndel >= 3, "ring: deletes used (counter, 2 old logs)");
+    } else check(ndel == 0, "fresh card: nothing to delete");
 
     /* last callbacks: separate face -> 2 entries, YuNet face at (368,42,81,106); overlapping -> 1 */
     hw_result(0x206dfb5cu, 100, 100, 60, 60);
     pn("after merge: entries", cb_last_n);
     for (i = 0; i < 10; i++) if (cb_last[i][2]) { pn(" [", cb_last[i][0]); pn("", cb_last[i][1]); pn("", cb_last[i][2]); pn("", cb_last[i][3]); pn("yaw", cb_last[i][4]); out("]"); }
     out("\n");
-    check(cb_last_n == 3 && cb_last[0][0] == 100 &&
-          cb_last[1][0] == 367 && cb_last[1][1] == 55 && cb_last[1][2] == 72 && cb_last[1][3] == 98 && cb_last[1][4] == 0 &&
-          cb_last[2][0] == 128 && cb_last[2][1] == 159 && cb_last[2][2] == 83 && cb_last[2][3] == 102,
-          "both YuNet faces added next to the hardware face (host reference boxes at 160x120)");
+    /* thr 0.80: host reference scores 0.896 (368,42,81,106 -> hw 367,55,72,98) and 0.797 (128,159: below) */
+    check(cb_last_n == 2 && cb_last[0][0] == 100 &&
+          cb_last[1][0] == 367 && cb_last[1][1] == 55 && cb_last[1][2] == 72 && cb_last[1][3] == 98 && cb_last[1][4] == 0,
+          "the YuNet face above 0.80 added next to the hardware face (host reference box at 160x120)");
     hw_result(0x206dfbfcu, 362, 38, 90, 112);
-    check(cb_last_n == 2 && cb_last[0][0] == 362 && cb_last[1][0] == 128, "overlapping face not added twice");
+    check(cb_last_n == 1 && cb_last[0][0] == 362, "overlapping face not added twice");
     hw_result(0x206dfb5cu, 0, 0, 0, 0);
-    check(cb_last_n == 2 && cb_last[0][0] == 367 && cb_last[1][0] == 128, "hardware found nothing: YuNet faces alone");
+    check(cb_last_n == 1 && cb_last[0][0] == 367, "hardware found nothing: YuNet face alone");
     r = cb_codes;
     acc_set(0x00000077u, 0x01020304u);
     callfw1((u32)merge_stub, (u32)-3005);
@@ -223,7 +283,7 @@ int main(void)
     check(loop_stub() == 1, "loop_stub passes the stop result on");
     hwloop_ret = 0;
     {   /* the log must show the stale detection */
-        static char t[9000]; int h = sim_open("HYBRID0.TXT", 0, 0), n = h < 0 ? 0 : sim_read(h, t, sizeof t - 1), k, st = 0;
+        static char t[9000]; int h = sim_open(hyb0, 0, 0), n = h < 0 ? 0 : sim_read(h, t, sizeof t - 1), k, st = 0;
         if (h >= 0) sim_close(h);
         for (k = 0; k + 5 <= n; k++) if (t[k] == 'S' && t[k+1] == 'T' && t[k+2] == 'A' && t[k+3] == 'L' && t[k+4] == 'E') st++;
         check(st >= 1, "log marks the slow detection STALE");
@@ -234,5 +294,16 @@ int main(void)
     check(hwstart_stub() == 0 && fd_bg == 1, "second start ok");
     pn("reads at second start", nreads - r); out("\n");
     check(nreads - r <= 2, "second start reads only stage 1");
+    check(!exists("YUM5T2.TRY"), "second start: YUM5.OK present, no new TRY file");
+    {   /* second session: next slot */
+        static char h1[16]; const char *t = lname("HYB", (s0 + 1) % 10, 0, ".TXT");
+        for (i = 0; (h1[i] = t[i]) != 0; i++) ;
+        for (i = 0; i < 40000 && !exists(h1); i++) {
+            clk += 5; frame_task(); loop_stub();
+            if (i % 7 == 0) hw_result(0x206dfb5cu, 100, 100, 60, 60);
+        }
+        check(exists(h1) && exists(hyb0), "second session writes the next slot, first slot kept");
+        check(yulog() == c0 + 2, "counter incremented by the second session");
+    }
     return fails;
 }

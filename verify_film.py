@@ -63,6 +63,18 @@ if 'fdload' in sys.argv[2:]:          # face detector loader (face/fdload)
     import build_film as _bf3
     for a, o, n, why in _bf3.fdload_sites():
         add(a, len(n), 'fdload')
+if 'faceev' in sys.argv[2:]:          # face exposure bias (face/faceev)
+    import build_film as _bf4
+    for a, o, n, why in _bf4.faceev_sites():
+        add(a, len(n), 'faceev')
+if 'rec80' in sys.argv[2:]:           # 80s "recording" screen (recmsg/fw)
+    import build_film as _bf5
+    for a, o, n, why in _bf5.rec80_sites():
+        add(a, len(n), 'rec80')
+if 'grain' in sys.argv[2:]:           # film grain + vignette (grain/); needs 'packs'
+    import build_film as _bf6
+    for a, o, n, why in _bf6.grain_sites(_i):
+        add(a, len(n), 'grain')
 R.append((0x16c, 0x170, 'checksum'))
 
 assert len(new) == len(old), 'size changed'

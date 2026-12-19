@@ -1,4 +1,4 @@
-/* hyb.c - hybrid face detection module (YUMOD.BIN, header version 2), firmware v13.
+/* hyb.c - hybrid face detection module v5 (YUMOD.BIN, header version 2), firmware v13+.
  *   bg():    called from the face task's mode-1 loop while the hardware detector runs.  Requests one grey
  *            frame (320x240) from the frame task, runs YuNet (assembly kernels, 128x96 input) on it in
  *            small steps, publishes the faces.
@@ -7,7 +7,13 @@
  *            adds the YuNet faces that the hardware did not find to empty entries.  May run in interrupt
  *            context: no firmware calls, no waiting.
  *   pass():  software-only mode (FACEDET.SW on the card): YuNet replaces the stock detector.
- * Writes /ATA1/HYBRIDn.TXT once per session after LOGN detections (timings, frames, hardware vs YuNet).
+ * Logs: a session (face-mode start that writes anything) takes slot s = counter % 10 (counter in /ATA1/YULOG.BIN)
+ *   and writes /ATA1/HYB<s><f>.TXT (LOGN detections each) and /ATA1/DMP<s><d>.RAW (disagreement dumps); the
+ *   slot's old files are deleted first, so the card holds at most the last 10 sessions.
+ * Version guard (create-only files, no delete): /ATA1/YUM<v>T<k>.TRY written at each start until
+ *   /ATA1/YUM<v>.OK exists (written after 3 detections); MAXTRY starts without OK -> module stays off.
+ * Delete guard: /ATA1/YUDEL<v>.TRY before the first delete, /ATA1/YUDEL<v>.OK after it; TRY without OK
+ *   (the delete call crashed) -> deletes off: a log whose name exists is skipped.
  */
 #include "yunet.h"
 #include "yunet_frame.h"
@@ -20,6 +26,7 @@ extern int fw5(u32 fn, u32 a, u32 b, u32 c, u32 d, u32 e);
 #define FWRITE(h, b, n) fw3(0x20116c68u, (u32)(h), (u32)(b), (u32)(n))
 #define FCLOSE(h)       fw3(0x201169fcu, (u32)(h), 0, 0)
 #define FREAD(h, b, n)  (int)fw3(0x20116b1cu, (u32)(h), (u32)(b), (u32)(n))
+#define FDELETE(p)      (int)fw3(0x20116f90u, (u32)(p), 0, 0)     /* the IROM dump code deletes, then creates */
 #define FLAG_CLR()      fw3(0x202c7cbcu, 0, 0, 0)          /* clear the frame-ready event bit */
 #define FRAME_REQ()     fw3(0x202c7fd4u, 0, 0, 0)          /* ask the frame task for one grey frame */
 #define FRAME_DONE()    fw3(0x202c8004u, 0, 0, 0)
@@ -31,7 +38,12 @@ extern unsigned char blob_start[], blob_end[];
 
 #define LW 160
 #define LH 120
-#define THR 24576                 /* 0.75: fine-tuned model at 160x120 */
+#ifndef THR
+#define THR 26214                 /* 0.80: 12-17 sweep on camera-like 160x120 images: FP/img 0.175 -> 0.065, recall(>=15 px) 73.5 -> 70.8 %;
+                                     the cam7 cable false positive scored 0.784 */
+#endif
+#define MODVER 5                  /* version guard: change with every module that goes on the card */
+#define MAXTRY 5                  /* starts without YUM<v>.OK before the module stays off */
 #define BUDGET 300000u            /* MACs per bg() call */
 #define MAXAGE 300                /* hardware callbacks after which a YuNet result is no longer used (backstop) */
 #define FRESH_MS 600u             /* a result from a frame older than this is not published */
@@ -70,24 +82,86 @@ static void pi(int v)
     while (n && nlog < (int)sizeof log - 1) log[nlog++] = t[--n];
 }
 static void px(u32 v) { int i; for (i = 28; i >= 0; i -= 4) if (nlog < (int)sizeof log - 1) log[nlog++] = "0123456789abcdef"[(v >> i) & 15]; }
-static void wnum(const char *s, int digit, const void *buf, int n)   /* first free /ATA1/<s with digit> */
+static char fpath[24];                       /* in bss: writing into the image would break its checksum */
+static void pset(const char *t) { int i; for (i = 0; t[i] && i < (int)sizeof fpath - 1; i++) fpath[i] = t[i]; fpath[i] = 0; }
+static int fexists(const char *p) { int h = FOPEN(p); if (h < 0) return 0; FCLOSE(h); return 1; }
+static int fget(const char *p, unsigned char *b, int n) { int h = FOPEN(p), r; if (h < 0) return -1; r = FREAD(h, b, n); FCLOSE(h); return r; }
+static void fnew(const char *p, const void *b, int n)   /* create (the name must not exist) */
 {
-    static char p[24];
-    int i, h;
-    for (i = 0; s[i]; i++) p[i] = s[i];
-    p[i] = 0;
-    for (i = 0; i < 10; i++) {
-        p[digit] = (char)('0' + i);
-        h = FOPEN(p);
-        if (h >= 0) { FCLOSE(h); continue; }
-        h = FCREATE(p);
-        if (h < 0) return;
-        FWRITE(h, buf, (u32)n);
-        FCLOSE(h);
-        return;
-    }
+    int h = FCREATE(p);
+    if (h < 0) return;
+    if (n) FWRITE(h, b, (u32)n);
+    FCLOSE(h);
 }
-static void wfile(void) { wnum("/ATA1/HYBRID0.TXT", 12, log, nlog); }
+static int okw, ntry;                        /* version guard state (see guard_ok) */
+static int del_ok;                           /* 1 = deletes allowed, -1 = disabled, 0 = not checked yet */
+static void del_check(void)
+{
+    char t[20];
+    const char *a = "/ATA1/YUDEL0.TRY", *b = "/ATA1/YUDEL0.OK";
+    int i, try_, ok;
+    for (i = 0; a[i]; i++) t[i] = a[i];
+    t[i] = 0; t[11] = (char)('0' + MODVER % 10);
+    try_ = fexists(t);
+    for (i = 0; b[i]; i++) t[i] = b[i];
+    t[i] = 0; t[11] = (char)('0' + MODVER % 10);
+    ok = fexists(t);
+    del_ok = ok ? 1 : try_ ? -1 : 0;
+}
+static int fdel(const char *p)               /* delete an existing file; 0 when it is gone */
+{
+    char t[20];
+    const char *a = "/ATA1/YUDEL0.TRY", *b = "/ATA1/YUDEL0.OK";
+    int i;
+    if (!fexists(p)) return 0;
+    if (del_ok < 0) return -1;
+    if (del_ok == 0) {                       /* first delete with this module: leave a trace before it */
+        for (i = 0; a[i]; i++) t[i] = a[i];
+        t[i] = 0; t[11] = (char)('0' + MODVER % 10);
+        if (!fexists(t)) fnew(t, 0, 0);
+    }
+    FDELETE(p);
+    if (fexists(p)) return -1;
+    if (del_ok == 0) {
+        for (i = 0; b[i]; i++) t[i] = b[i];
+        t[i] = 0; t[11] = (char)('0' + MODVER % 10);
+        if (!fexists(t)) fnew(t, 0, 0);
+        del_ok = 1;
+    }
+    return 0;
+}
+static void fput(const char *p, const void *b, int n) { if (fdel(p) == 0) fnew(p, b, n); }
+static int slot;                             /* bss, set by sess_slot */
+static int slot_set;
+static int sess_slot(void)                   /* this session's log slot, taken at its first write */
+{
+    unsigned char b[4];
+    u32 c = 0;
+    if (slot_set) return slot;
+    if (fget("/ATA1/YULOG.BIN", b, 4) == 4) c = (u32)b[0] << 24 | (u32)b[1] << 16 | (u32)b[2] << 8 | b[3];
+    slot = (int)(c % 10u);
+    c++;
+    b[0] = (unsigned char)(c >> 24); b[1] = (unsigned char)(c >> 16); b[2] = (unsigned char)(c >> 8); b[3] = (unsigned char)c;
+    fput("/ATA1/YULOG.BIN", b, 4);
+    slot_set = 1;
+    {   /* clear the slot: remove all files of the session that used it 10 sessions ago */
+        int f;
+        for (f = 0; f < 10; f++) {
+            if (f < LOGFILES) { pset("/ATA1/HYB00.TXT"); fpath[9] = (char)('0' + slot); fpath[10] = (char)('0' + f); fdel(fpath); }
+            if (f < NDUMP) { pset("/ATA1/DMP00.RAW"); fpath[9] = (char)('0' + slot); fpath[10] = (char)('0' + f); fdel(fpath); }
+        }
+    }
+    return slot;
+}
+static void wslot(const char *name, int f, const void *buf, int n)   /* name = "/ATA1/HYB00.TXT" style */
+{
+    int s_ = sess_slot();
+    pset(name);
+    fpath[9] = (char)('0' + s_);
+    fpath[10] = (char)('0' + f);
+    fput(fpath, buf, n);
+}
+static void wfile(void) { wslot("/ATA1/HYB00.TXT", nfiles, log, nlog); }
 
 /* hardware entries of the latest callback (before merging), copied in merge */
 static volatile int hw_n;
@@ -163,10 +237,43 @@ static void rot_check(short (*e)[4], int k)          /* after a detection; e = i
     }
 }
 
+static void vname(const char *t, int k)      /* "/ATA1/YUM5.OK" or "/ATA1/YUM5T1.TRY" */
+{
+    pset(t);
+    fpath[9] = (char)('0' + MODVER % 10);
+    if (k >= 0) fpath[11] = (char)('0' + k);
+}
+static int guard_ok(void)                    /* create-only: no delete before this version has run */
+{
+    int k;
+    okw = 0; ntry = 0;
+    vname("/ATA1/YUM0.OK", -1);
+    if (fexists(fpath)) { okw = 1; return 1; }
+    for (k = 1; k <= MAXTRY; k++) {
+        vname("/ATA1/YUM0T0.TRY", k);
+        if (!fexists(fpath)) break;
+    }
+    if (k > MAXTRY) return 0;                /* MAXTRY starts without OK: stay off */
+    fnew(fpath, 0, 0);
+    ntry = k;
+    return 1;
+}
+static void guard_pass(void)
+{
+    if (okw) return;
+    vname("/ATA1/YUM0.OK", -1);
+    if (!fexists(fpath)) fnew(fpath, 0, 0);
+    okw = 1;
+}
+
 int mod_init(void)
 {
-    int r = yunet_init(&yc, blob_start, (yk_u32)(blob_end - blob_start));
+    int r;
     ready = 0;
+    slot_set = 0; slot = 0;
+    del_check();
+    if (!guard_ok()) return -1;
+    r = yunet_init(&yc, blob_start, (yk_u32)(blob_end - blob_start));
     if (!r && yunet_wbuf_size(&yc) <= sizeof wbuf && !yunet_init_asm(&yc, wbuf, yunet_wbuf_size(&yc)) &&
         yunet_work_size(LW, LH) <= sizeof work)
         ready = 1;
@@ -206,7 +313,9 @@ static void finish_detection(void)
     } else nstale++;
     if (!logged) {
         if (ndet == 1) {
-            ps("hybrid module v3: YuNet 160x120 / 120x160 portrait, thr 0.75 (asm, yunet_w_ft.bin) + hardware detector\n");
+            ps("hybrid module v5: YuNet 160x120 / 120x160 portrait, thr 0.80 (asm, yunet_w_ft.bin) + hardware detector\n");
+            ps("session slot "); pi(sess_slot()); ps(", version guard: "); ps(okw ? "ok" : "try "); if (!okw) pi(ntry);
+            ps(", deletes "); ps(del_ok > 0 ? "ok" : del_ok < 0 ? "OFF (an earlier delete crashed)" : "untested"); ps("\n");
             ps("frame info: buf "); px(info0[0]); ps(" pitch "); pi((int)info0[1]); ps(" w "); pi((int)info0[2]);
             ps(" h "); pi((int)info0[3]); ps(" x "); pi((int)info0[4]); ps("\n");
             ps("det n: t(ms) frame-age(ms) detect(ms) bg-calls hw-callbacks-since-last orientation(rot) hw-faces(first 2) published yunet-faces; boxes in hw units (2x 320x240, landscape)\n");
@@ -220,8 +329,8 @@ static void finish_detection(void)
         for (i = 0; i < k; i++) { ps(" ["); pi(yb[w].e[i][0]); ps(" "); pi(yb[w].e[i][1]); ps(" "); pi(yb[w].e[i][2]); ps(" "); pi(yb[w].e[i][3]); ps("]"); }
         ps("\n");
         if (ndump < NDUMP && (k > 0) != (hw_n > 0)) {      /* disagreement: save the detector input */
-            ps("  -> saved detector input DUMP"); pi(ndump); ps(".RAW ("); pi(ndw); ps("x"); pi(ndh); ps(")\n");
-            wnum("/ATA1/DUMP0.RAW", 10, inbuf, ndw * ndh);
+            ps("  -> saved detector input DMP"); pi(sess_slot()); pi(ndump); ps(".RAW ("); pi(ndw); ps("x"); pi(ndh); ps(")\n");
+            wslot("/ATA1/DMP00.RAW", ndump, inbuf, ndw * ndh);
             ndump++;
         }
     }
@@ -287,6 +396,7 @@ u32 mod_bg(void)
     if (r == 0) return 0;
     if (r < 0) { nerr++; st = 0; return 0; }
     finish_detection();
+    if (ndet >= 3) guard_pass();
     if (!logged && ndet % LOGN == 0) write_log();
     st = 0;
     return 1;

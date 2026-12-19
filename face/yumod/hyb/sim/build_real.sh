@@ -14,7 +14,7 @@ $T-gcc -nostdlib -o hsim_real.elf $A/crt0_sim.o hsim.o hfake.o fdlr.o -L$LG -lgc
   -Wl,--section-start=.fw_read=0x20116b1c,--section-start=.fw_write=0x20116c68,--section-start=.fw_create=0x20117a04 \
   -Wl,--section-start=.fw_wait=0x200e366c,--section-start=.fw_flgclr=0x202c7cbc,--section-start=.fw_req=0x202c7fd4 \
   -Wl,--section-start=.fw_done=0x202c8004,--section-start=.fw_info=0x202c827c,--section-start=.fw_hwst=0x202cae80 \
-  -Wl,--section-start=.fw_hwloop=0x202cb274,--section-start=.fw_cb=0x202cb098,--section-start=.fw_stock=0x202cab5c
+  -Wl,--section-start=.fw_hwloop=0x202cb274,--section-start=.fw_cb=0x202cb098,--section-start=.fw_stock=0x202cab5c,--section-start=.fw_orient=0x202cada4,--section-start=.fw_delete=0x20116f90
 $T-objcopy -O binary -j .fdl_text hsim_real.elf t.bin; $T-objcopy -O binary -j .fdl_ro hsim_real.elf r.bin
 cmp t.bin $L/fdl_text.bin && cmp r.bin $L/fdl_ro.bin && echo "loader bytes identical to the firmware build"
 RUN="$HOME/m32r/tc/bin/m32r-elf-run --memory-region 0x20000000,0x800000 --memory-region 0x22e00000,0x200000 --memory-region 0xfffff000,0x1000"

@@ -26,10 +26,11 @@
     TR .fw_cb, fk_cb
     TR .fw_stock, fk_stock
     TR .fw_orient, fk_orient
+    TR .fw_delete, fk_delete
 
 /* callfw1(fn, a): call a firmware-ABI function with R4 = a */
     .text
-    .global callfw1, acc_set, acc_hi, acc_lo
+    .global callfw1, acc_set, acc_hi, acc_lo, sim_unlink
     .balign 4
 callfw1:
     push r14
@@ -49,3 +50,13 @@ acc_hi:
 acc_lo:
     mvfaclo r0
     jmp  r14
+
+/* sim_unlink(path): newlib syscall 7 */
+    .text
+    .balign 4
+sim_unlink:
+    mv   r1, r0
+    ldi  r0, #7
+    trap #0
+    jmp  lr
+    nop
