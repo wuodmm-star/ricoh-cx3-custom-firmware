@@ -1,0 +1,5 @@
+# addr_lo addr_hi op value
+# A/D converter: conversion-done bit, mid-scale results
+ff709000 ff709003 or 04000000
+ff709020 ff70906f set 00000300
+ff709024 ff709027 set 00000000

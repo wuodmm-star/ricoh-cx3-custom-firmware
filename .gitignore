@@ -28,3 +28,9 @@ face/yumod/hyb/sim/r_*/
 face/yumod/hyb/sim/pgen
 face/yumod/hyb/sim/*.txt
 face/yumod/hyb/sim/*.o.s
+# simulator build outputs and run data
+sim/cam
+sim/coretest
+sim/results/
+sim/adj_default.bin
+rescue/*.log

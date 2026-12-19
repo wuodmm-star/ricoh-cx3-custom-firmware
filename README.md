@@ -64,6 +64,13 @@ python verify_film.py out menu lang raw packs fdload     # 每个改动的字节
 - `face/yumod/hyb/sim/build.sh`：在 m32r 模拟器里跑完整链路（真实加载器代码 → 第一阶段 → 混合模块，假的固件函数），共 39 项检查：防崩溃、取帧超时、过时结果、累加器保存、竖拍两个方向（与主机参考实现逐位比较）、旋转自动校准等。需要你自己提供一张 320×240 8 位灰度测试图 `face/yumod/frame320.raw`（本仓库不附带图片）。
 - `face/fdload/build.sh` 同时构建一个测试模块 `FACEDET_TEST.BIN`（画面中央固定一个框）。
 
+## 变砖事故和相关工具
+
+- [docs/v18-brick-lessons.md](docs/v18-brick-lessons.md)：v18 变砖的经过、原因和之后必须遵守的规则。
+- [docs/v18-incident/](docs/v18-incident/)：给出错误结论的扫描脚本和用了那块区域的放置代码，原样保留作反面教材。
+- [sim/](sim/)：整机开机模拟器。刷机前用它把新镜像和上一个正常的镜像并排开机对比。
+- [rescue/](rescue/)：调试串口的资料和只听不发的监听脚本（只在模拟里验证过）。
+
 ## 许可
 
 - 本仓库代码：MIT（见 `LICENSE`）。
