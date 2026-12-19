@@ -4,11 +4,13 @@
 
 ## 先读这一段：v18 把相机刷成了砖，不要相信 AI
 
-**本项目的代码、逆向分析和「验证」绝大部分是 AI 助手做的。** 2026-12-18，AI 构建的第 18 版（v18）在 AI 报告「检查全部通过」之后被刷进了我们自己的 CX3，相机从此开不了机，到现在还没有修好。
+**本项目的代码、逆向分析和「验证」绝大部分是 AI 做的，用的是 Anthropic 的 Claude（Claude Code）。把相机刷成砖的 v18 是 Claude Opus 5.5 做的。** 2026-12-18，Claude Opus 5.5 构建了第 18 版（v18），报告「检查全部通过」，随后它被刷进了我们自己的 CX3，相机从此开不了机，到现在还没有修好。
 
-- AI 判定固件里一块 5.7 KB 的区域「没人用」，依据只是「全固件找不到指向它的地址」。那里其实是相机第二个处理器的程序。
-- AI 做的每一项检查都只验证了它自己写的那部分，没有一项验证整台相机还能不能开机。
-- 出事以后，AI 对原因的第一次分析也是错的，白白多试了一轮。
+- Claude Opus 5.5 判定固件里一块 5.7 KB 的区域「没人用」，依据只是「全固件找不到指向它的地址」。那里其实是相机第二个处理器的程序。
+- Claude Opus 5.5 做的每一项检查都只验证了它自己写的那部分，没有一项验证整台相机还能不能开机。
+- 出事以后接手的是 Claude Fable 5.2。它对原因的第一次分析也是错的，白白多试了一轮；之后的整机模拟、这份说明和救砖方案是它做的，同样没有在真机上验证过。
+
+（哪个模型做了哪一步，是从当时的会话记录里核对的。）
 
 所以：
 
@@ -158,7 +160,7 @@ diff stock.txt new.txt
 
 ## English summary
 
-**Read this first: build v18 of this firmware bricked our camera. Do not trust the AI.** Most of the code, the reverse engineering and the "verification" in this repository were done by an AI assistant. On 2026-12-18 the AI's build v18 was flashed after the AI reported that all checks had passed; the camera has not booted since and is still not recovered. The AI had judged a 5.7 KB block "unused" because nothing in the firmware pointed into it; it was the program of the camera's second processor. Every check the AI ran tested only its own new code, none tested that the camera still boots, and its first diagnosis after the brick was wrong too. Do not accept "verified", "safe" or "this space is free" from an AI, including any statement in this repository. The free space used by the other features was judged by the same method (see the table above): they have not failed so far, nothing more. We found no key-based recovery for this camera. Details: [docs/v18-brick-lessons.md](docs/v18-brick-lessons.md).
+**Read this first: build v18 of this firmware bricked our camera. Do not trust the AI.** Most of the code, the reverse engineering and the "verification" in this repository were done by AI: Anthropic's Claude, through Claude Code. **The build that bricked the camera, v18, was made by Claude Opus 5.5.** On 2026-12-18 Claude Opus 5.5 built v18 and reported that all checks had passed; it was flashed, and the camera has not booted since and is still not recovered. Claude Opus 5.5 had judged a 5.7 KB block "unused" because nothing in the firmware pointed into it; it was the program of the camera's second processor. Every check it ran tested only its own new code, none tested that the camera still boots. Claude Fable 5.2 took over after the brick; its first diagnosis was wrong too, and its later work (the whole-boot simulation, these documents, the rescue plan) has not been proven on the hardware either. (Which model did which step was checked against the session log.) Do not accept "verified", "safe" or "this space is free" from an AI, including any statement in this repository. The free space used by the other features was judged by the same method (see the table above): they have not failed so far, nothing more. We found no key-based recovery for this camera. Details: [docs/v18-brick-lessons.md](docs/v18-brick-lessons.md).
 
 Custom firmware patches for the Ricoh CX3 (firmware 1.11): film-simulation looks fitted to the RawTherapee HaldCLUTs, a 7-row image-settings menu with a scrolling film list (23 rows), full language list on Japan-region bodies, RAW (DNG) + JPEG, 56 fps live view, +0.5 EV for spot-metered faces, film grain and vignette on stills, and a hybrid face detector: the stock hardware detector keeps tracking while a hand-written M32R assembly YuNet (int8, fine-tuned on grey frames) loaded from the SD card adds the faces the hardware misses to the AF list. The `rec80` option (retro "recording" screen) does not take effect on the real camera. The `more` option (35 films, v18) is disabled: it is the build that bricked the camera.
 
